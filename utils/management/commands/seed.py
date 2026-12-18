@@ -168,27 +168,39 @@ class Command(BaseCommand):
     # -------------------------
     def seed_jobs(self, fake, count, employers, locations, categories):
         jobs = []
+        now = timezone.now()
 
-        titles = [
-            "Backend Engineer",
-            "Frontend Developer",
-            "Fullstack Engineer",
-            "Data Scientist",
-            "DevOps Engineer",
-            "Product Manager",
+        title_category = [
+            ("Backend Engineer", "Software Engineering"),
+            ("Frontend Developer", "Software Engineering"),
+            ("Fullstack Engineer", "Software Engineering"),
+            ("Data Scientist", "Data Science"),
+            ("DevOps Engineer", "DevOps"),
+            ("Product Manager", "Product Management"),
+            ("UI/UX Designer", "Design"),
+            ("Growth Marketer", "Marketing"),
         ]
+        category_map = {c.name: c for c in categories}
 
-        for _ in range(count):
+        for i in range(count):
+            title, category_name = random.choice(title_category)
+
+            # first 5 jobs are expired (to demo the feature), the rest stay open for 2 years
+            if i < 5:
+                expires_at = now - timedelta(days=random.randint(1, 10))
+            else:
+                expires_at = now + timedelta(days=730)
+
             job = Job.objects.create(
                 employer=random.choice(employers),
-                title=random.choice(titles),
+                title=title,
                 description=fake.paragraph(nb_sentences=6),
                 location=random.choice(locations),
-                category=random.choice(categories),
+                category=category_map[category_name],
                 salary_range=f"${random.randint(60, 150)}k - ${random.randint(150, 250)}k",
                 job_type=random.choice(["full-time", "part-time", "remote"]),
-                expires_at=timezone.now() + timedelta(days=random.randint(20, 90)),
-                is_active=random.choice([True, True, True, False]),
+                expires_at=expires_at,
+                is_active=True,
             )
             jobs.append(job)
 
