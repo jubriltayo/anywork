@@ -21,10 +21,12 @@ class UserRegistrationView(APIView):
         serializer = UserSerializer(data=request.data)
         if serializer.is_valid():
             user = serializer.save() # calls create_user internally
+            tokens = generate_tokens_for_user(user)
             return Response({
                 "status": "success",
                 "message": "User registered successfully",
                 "data": {
+                    **tokens,
                     "user": UserSerializer(user).data,
                 }
             }, status=status.HTTP_201_CREATED)
