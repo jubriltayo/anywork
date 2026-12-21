@@ -33,7 +33,7 @@ class JobViewSet(viewsets.ModelViewSet):
     permission_classes = [IsEmployerWriteOnly]
     filter_backends = [DjangoFilterBackend, SearchFilter]
     filterset_class = JobFilter
-    search_fields = ['title', 'description', 'location__city', 'category__name']
+    search_fields = ['title', 'description', 'location__city', 'location__state', 'location__country', 'category__name']
 
     def get_queryset(self):
         return Job.objects.filter(is_active=True)
