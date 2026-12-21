@@ -1,6 +1,8 @@
+from django.conf import settings
 from django.contrib.auth import get_user_model, authenticate
 from django.db import IntegrityError
 from rest_framework.exceptions import ValidationError, AuthenticationFailed
+from rest_framework_simplejwt.authentication import JWTAuthentication
 from rest_framework_simplejwt.tokens import RefreshToken
 
 from .models import JobSeeker, Employer
@@ -54,3 +56,36 @@ def authenticate_user(email, password):
     if not user.is_active:
         raise AuthenticationFailed("User is inactive")
     return user
+
+
+def set_auth_cookie(response, access_token):
+    response.set_cookie(
+        settings.AUTH_COOKIE,
+        access_token,
+        max_age=int(settings.SIMPLE_JWT["ACCESS_TOKEN_LIFETIME"].total_seconds()),
+        httponly=True,
+        secure=settings.AUTH_COOKIE_SECURE,
+        samesite=settings.AUTH_COOKIE_SAMESITE,
+        path="/",
+    )
+
+
+def clear_auth_cookie(response):
+    response.delete_cookie(
+        settings.AUTH_COOKIE,
+        path="/",
+        samesite=settings.AUTH_COOKIE_SAMESITE,
+    )
+
+
+class CookieJWTAuthentication(JWTAuthentication):
+    """
+    Reads the access token from the cookie. Falls back to the Authorization header so Swagger keeps working.
+    """
+    def authenticate(self, request):
+        header = self.get_header(request)
+        raw_token = self.get_raw_token(header) if header else request.COOKIES.get(settings.AUTH_COOKIE)
+        if raw_token is None:
+            return None
+        validated = self.get_validated_token(raw_token)
+        return self.get_user(validated), validated

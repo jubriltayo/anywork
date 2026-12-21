@@ -7,8 +7,7 @@ from rest_framework.views import APIView
 
 from .models import User, JobSeeker, Employer
 from .serializers import UserSerializer, JobSeekerSerializer, EmployerSerializer
-from .auth import generate_tokens_for_user, authenticate_user
-
+from .auth import generate_tokens_for_user, authenticate_user, set_auth_cookie, clear_auth_cookie
 
 # Authentication Views
 class UserRegistrationView(APIView):
@@ -22,14 +21,15 @@ class UserRegistrationView(APIView):
         if serializer.is_valid():
             user = serializer.save() # calls create_user internally
             tokens = generate_tokens_for_user(user)
-            return Response({
+            response = Response({
                 "status": "success",
                 "message": "User registered successfully",
                 "data": {
-                    **tokens,
                     "user": UserSerializer(user).data,
                 }
             }, status=status.HTTP_201_CREATED)
+            set_auth_cookie(response, tokens['accessToken'])
+            return response
         return Response({
             "status": "error",
             "message": "Invalid data",
@@ -59,7 +59,7 @@ class LoginView(APIView):
 
             serializer = UserSerializer(user)
             
-            return Response({
+            response = Response({
                 "status": "success",
                 "message": "Login successful",
                 "data": {
@@ -67,11 +67,38 @@ class LoginView(APIView):
                     "user": serializer.data
                 }
             }, status=status.HTTP_200_OK)
+            set_auth_cookie(response, tokens['accessToken'])
+            return response
         except AuthenticationFailed as e:
             return Response({
                 "status": "error",
                 "message": str(e)
             }, status=status.HTTP_401_UNAUTHORIZED)
+
+
+class LogoutView(APIView):
+    """Clears the auth cookie."""
+    permission_classes = [AllowAny]
+    authentication_classes = []
+
+    def post(self, request):
+        response = Response({
+            "status": "success",
+            "message": "Logged out"
+        }, status=status.HTTP_200_OK)
+        clear_auth_cookie(response)
+        return response
+
+
+class MeView(APIView):
+    """Returns the currently logged-in user."""
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        return Response({
+            "status": "success",
+            "data": {"user": UserSerializer(request.user).data}
+        }, status=status.HTTP_200_OK)
         
 
 # API Views
