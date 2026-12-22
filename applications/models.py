@@ -47,7 +47,7 @@ class Application(models.Model):
         super().save(*args, **kwargs)
 
         # Check if status has changed
-        if old_status is not None and old_status != self.status:
+        if old_status is not None and old_status != self.status and self.status != 'pending':
             # Create a notification for the job seeker
             Notification.objects.create(
                 user=self.job_seeker.user,

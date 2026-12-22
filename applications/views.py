@@ -6,6 +6,7 @@ from .models import Application
 from .serializers import ApplicationSerializer
 from .permissions import IsJobSeekerOrEmployer
 from analytics.utils import track_job_application
+from notifications.models import Notification
 from .tasks import send_application_creation_email
 from utils.async_handler import run_task
 
@@ -31,8 +32,13 @@ class ApplicationViewSet(viewsets.ModelViewSet):
             # Track the job application
             track_job_application(application.job)
 
+            Notification.objects.create(
+                user=user,
+                message=f"Your application for {application.job.title} has been submitted."
+            )
+
             # Notify user of job creation asynchronously
-            run_task(send_application_creation_email, user.email)
+            run_task(send_application_creation_email, user.email, application.job.title)
 
         else:
             raise PermissionDenied("Job Seeker profile does not exist for this user.")

@@ -4,10 +4,10 @@ from django.conf import settings
 
 
 @shared_task
-def send_application_creation_email(recipient_email):
+def send_application_creation_email(recipient_email, job_title):
     # Send an application creation email asynchronously
-    subject = "Successful Application"
-    message = "Congratulations! Your application is successfully completed"
+    subject = f"Application Submitted: {job_title}"
+    message = f"Your application for {job_title} has been submitted."
     sender = settings.DEFAULT_FROM_EMAIL
     recipient_list = [recipient_email]
 
