@@ -173,3 +173,11 @@ cython_debug/
 # Extras
 .git/
 .DS_Store
+
+# generated and uploaded files
+staticfiles/
+media/
+
+# generated and uploaded files
+staticfiles/
+media/
