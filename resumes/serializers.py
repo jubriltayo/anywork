@@ -24,9 +24,9 @@ class ResumeSerializer(serializers.ModelSerializer):
         checksum = sha256.hexdigest()
 
         # Check if a resume with the same checksum already exists for this job seeker
-        if self.context['request'].user.role == 'job_seeker':
+        if hasattr(self.context['request'].user, 'job_seeker'):
             job_seeker = self.context['request'].user.job_seeker
-            if Resume.objects.filter(checksum=checksum, job_seeker=job_seeker).exists():
+            if Resume.objects.filter(checksum=checksum, job_seeker=job_seeker, removed_at__isnull=True).exists():
                 raise serializers.ValidationError("You have already uploaded a resume with the same content.")
         
         # Add the checksum to the validated data

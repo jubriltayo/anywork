@@ -16,6 +16,16 @@ from analytics.models import Analytics
 from django.core.files.base import ContentFile
 
 
+# smallest blank one-page PDF that common viewers will open
+SAMPLE_PDF = (
+    b"%PDF-1.4\n"
+    b"1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n"
+    b"2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj\n"
+    b"3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 612 792]>>endobj\n"
+    b"trailer<</Root 1 0 R>>\n%%EOF\n"
+)
+
+
 class Command(BaseCommand):
     help = "Seed database with clean, deterministic demo data"
 
@@ -60,7 +70,8 @@ class Command(BaseCommand):
         Analytics.objects.all().delete()
         Application.objects.all().delete()
         Notification.objects.all().delete()
-        Resume.objects.all().delete()
+        for resume in Resume.objects.all():
+            resume.delete()
         Skill.objects.all().delete()
         Job.objects.all().delete()
         Location.objects.all().delete()
@@ -241,11 +252,8 @@ class Command(BaseCommand):
     # -------------------------
     def seed_resumes(self, fake, seekers):
         for seeker in seekers:
-            content = f"{seeker.first_name} {seeker.last_name} Resume"
-            file = ContentFile(content.encode())
-
             resume = Resume(job_seeker=seeker)
-            resume.file_path.save(f"resume_{seeker.user.email}.txt", file)
+            resume.file_path.save("resume.pdf", ContentFile(SAMPLE_PDF))
 
     # -------------------------
     # NOTIFICATIONS

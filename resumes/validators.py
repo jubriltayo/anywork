@@ -19,3 +19,10 @@ def validate_file_extension(value):
     valid_extensions = ['.pdf']
     if not extension.lower() in valid_extensions:
         raise ValidationError('Only PDF files are allowed.')
+
+def validate_file_content(value):
+    value.seek(0)
+    header = value.read(5)
+    value.seek(0)
+    if header != b'%PDF-':
+        raise ValidationError('The file is not a valid PDF.')

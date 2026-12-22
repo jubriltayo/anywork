@@ -9,6 +9,7 @@ class ApplicationSerializer(serializers.ModelSerializer):
     
     # Include nested resume details
     resume_details = serializers.SerializerMethodField()
+    job_details = serializers.SerializerMethodField()
     
     class Meta:
         model = Application
@@ -16,7 +17,8 @@ class ApplicationSerializer(serializers.ModelSerializer):
             'application_id', 
             'job_seeker', 
             'job_seeker_details',
-            'job', 
+            'job',
+            'job_details',
             'resume', 
             'resume_details',
             'cover_letter', 
@@ -48,7 +50,15 @@ class ApplicationSerializer(serializers.ModelSerializer):
             return {
                 'resume_id': resume.resume_id,
                 'file_url': file_url,
-                'file_name': resume.file_path.name.split('/')[-1],
+                'file_name': f'{obj.job_seeker.first_name}_{obj.job_seeker.last_name}_resume.pdf',
                 'uploaded_at': resume.uploaded_at
             }
         return None
+
+    def validate_resume(self, resume):
+        if resume.job_seeker.user != self.context['request'].user or resume.removed_at:
+            raise serializers.ValidationError("Resume not found.")
+        return resume
+
+    def get_job_details(self, obj):
+        return {'title': obj.job.title, 'company': obj.job.employer.company_name}
