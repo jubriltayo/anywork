@@ -11,7 +11,6 @@ from .tasks import send_application_creation_email
 from utils.async_handler import run_task
 
 
-
 class ApplicationViewSet(viewsets.ModelViewSet):
     queryset = Application.objects.all()
     serializer_class = ApplicationSerializer
@@ -27,7 +26,7 @@ class ApplicationViewSet(viewsets.ModelViewSet):
             if Application.objects.filter(job_seeker=user.job_seeker, job=job).exists():
                 raise ValidationError("You have already applied for this job.")
             
-            application = serializer.save(job_seeker=user.job_seeker)
+            application = serializer.save(job_seeker=user.job_seeker, status='pending')
 
             # Track the job application
             track_job_application(application.job)
@@ -68,8 +67,9 @@ class ApplicationViewSet(viewsets.ModelViewSet):
     def perform_update(self, serializer):
         user = self.request.user
 
-        if user.role == 'job_seeker' and 'status' in self.request.data:
-            raise PermissionDenied("You do not have the permission to update application status.")
+        allowed = {'status'} if user.role == 'employer' else {'cover_letter'}
+        if set(serializer.validated_data) - allowed:
+            raise PermissionDenied("You cannot change those fields.")
         
         serializer.save()
 

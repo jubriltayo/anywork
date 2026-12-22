@@ -1,0 +1,27 @@
+services:
+  s3:
+    image: chrislusf/seaweedfs
+    command: server -s3 -dir=/data
+    environment:
+      AWS_ACCESS_KEY_ID: localkey
+      AWS_SECRET_ACCESS_KEY: localsecret
+    ports:
+      - "8333:8333"
+      - "127.0.0.1:8888:8888"
+    volumes:
+      - s3data:/data
+
+  mail:
+    image: axllent/mailpit
+    ports:
+      - "1025:1025"
+      - "8025:8025"
+
+  rabbitmq:
+    image: rabbitmq:3.13-management-alpine
+    ports:
+      - "5672:5672"
+      - "15672:15672"
+
+volumes:
+  s3data:

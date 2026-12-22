@@ -10,23 +10,17 @@ class ResumeViewSet(viewsets.ModelViewSet):
     queryset = Resume.objects.all()
     serializer_class = ResumeSerializer
     permission_classes = [IsAuthenticated]
+    http_method_names = ['get', 'post', 'delete', 'head', 'options']
 
     def perform_create(self, serializer):
-        # Automatically associate the resume with the logged-in job seeker
-        if self.request.user.role == 'job_seeker':
-            try:
-                job_seeker = self.request.user.job_seeker
-                serializer.save(job_seeker=job_seeker)
-            except Exception:
-                raise PermissionDenied("Job seeker profile not found. Please complete your profile first.")
-        else:
+        user = self.request.user
+        if user.role != 'job_seeker':
             raise PermissionDenied("Only job seekers can upload resumes.")
+        if not hasattr(user, 'job_seeker'):
+            raise PermissionDenied("Job seeker profile not found. Please complete your profile first.")
+        serializer.save(job_seeker=user.job_seeker)
 
     def get_queryset(self):
         if not self.request.user.is_authenticated:
             return Resume.objects.none()
-        # Restrict users to only access their own resumes
-        if self.request.user.role == 'job_seeker':
-            return Resume.objects.filter(job_seeker=self.request.user.job_seeker)
-        else:
-            return Resume.objects.none()
+        return Resume.objects.filter(job_seeker__user=self.request.user, removed_at__isnull=True)

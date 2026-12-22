@@ -1,4 +1,6 @@
 from django.db import models
+from django.db.models.signals import post_delete
+from django.dispatch import receiver
 import uuid
 
 from users.models import JobSeeker
@@ -19,7 +21,7 @@ class Application(models.Model):
     application_id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     job_seeker = models.ForeignKey(JobSeeker, on_delete=models.CASCADE, related_name='applications')
     job = models.ForeignKey(Job, on_delete=models.CASCADE, related_name='applications')
-    resume = models.ForeignKey(Resume, on_delete=models.CASCADE, related_name='applications')
+    resume = models.ForeignKey(Resume, on_delete=models.RESTRICT, related_name='applications')
     cover_letter = models.TextField()
     status = models.CharField(max_length=20, choices=APPLICATION_STATUS_CHOICES, default='pending')
     applied_at = models.DateTimeField(auto_now_add=True)
@@ -61,3 +63,9 @@ class Application(models.Model):
 
     def __str__(self):
         return f"Application {self.application_id} for {self.job}"
+
+@receiver(post_delete, sender=Application)
+def delete_unused_resume(sender, instance, **kwargs):
+    resume = Resume.objects.filter(pk=instance.resume_id, removed_at__isnull=False).first()
+    if resume and not resume.applications.exists():
+        resume.delete()
