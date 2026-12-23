@@ -19,6 +19,7 @@ class JobSerializer(serializers.ModelSerializer):
     # READ (frontend display)
     location = LocationSerializer(read_only=True)
     category = CategorySerializer(read_only=True)
+    company_name = serializers.CharField(source='employer.company_name', read_only=True)
 
     # WRITE (frontend sends IDs)
     location_id = serializers.PrimaryKeyRelatedField(
@@ -38,6 +39,7 @@ class JobSerializer(serializers.ModelSerializer):
         fields = [
             "job_id",
             "employer",
+            "company_name",
             "title",
             "description",
 

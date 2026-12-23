@@ -41,7 +41,7 @@ class JobViewSet(CloseInsteadOfDelete, viewsets.ModelViewSet):
     search_fields = ['title', 'description', 'location__city', 'location__state', 'location__country', 'category__name']
 
     def get_queryset(self):
-        return Job.objects.filter(is_active=True)
+        return Job.objects.filter(is_active=True).select_related('location', 'category', 'employer')
 
     def perform_create(self, serializer):
         user = self.request.user
