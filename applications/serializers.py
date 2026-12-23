@@ -1,4 +1,5 @@
 from rest_framework import serializers
+from django.utils import timezone
 from .models import Application
 from users.models import JobSeeker
 from resumes.models import Resume
@@ -62,3 +63,8 @@ class ApplicationSerializer(serializers.ModelSerializer):
 
     def get_job_details(self, obj):
         return {'title': obj.job.title, 'company': obj.job.employer.company_name}
+
+    def validate_job(self, job):
+        if not job.is_active or (job.expires_at and job.expires_at <= timezone.now()):
+            raise serializers.ValidationError("Applications are closed for this job.")
+        return job

@@ -11,6 +11,11 @@ from .serializers import LocationSerializer, CategorySerializer, JobSerializer
 from analytics.utils import track_job_view
 
 
+class CloseInsteadOfDelete:
+    def perform_destroy(self, instance):
+        instance.is_active = False
+        instance.save(update_fields=['is_active'])
+
 
 class LocationViewSet(viewsets.ReadOnlyModelViewSet):
     queryset = Location.objects.all()
@@ -24,7 +29,7 @@ class CategoryViewSet(viewsets.ReadOnlyModelViewSet):
     permission_classes = [AllowAny]
 
 
-class JobViewSet(viewsets.ModelViewSet):
+class JobViewSet(CloseInsteadOfDelete, viewsets.ModelViewSet):
     """
     ViewSet for public job browsing.
     Returns all active jobs for everyone to read.
@@ -50,7 +55,7 @@ class JobViewSet(viewsets.ModelViewSet):
         return super().retrieve(request, *args, **kwargs)
 
 
-class EmployerJobViewSet(viewsets.ModelViewSet):
+class EmployerJobViewSet(CloseInsteadOfDelete, viewsets.ModelViewSet):
     """
     ViewSet for employer to manage their own jobs.
     Returns only jobs created by the authenticated employer.

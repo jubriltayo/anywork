@@ -6,3 +6,9 @@ class IsJobSeekerOrEmployer(permissions.BasePermission):
     """
     def has_permission(self, request, view):
         return request.user.role in ['job_seeker', 'employer']
+
+    def has_object_permission(self, request, view, obj):
+        # only the applicant can withdraw
+        if request.method == 'DELETE':
+            return request.user.role == 'job_seeker'
+        return True
