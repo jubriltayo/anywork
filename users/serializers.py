@@ -3,6 +3,15 @@ from .models import User, JobSeeker, Employer
 from .auth import create_user
 
 
+class WebsiteField(serializers.URLField):
+    """Accepts 'elitefoods.com' and stores 'https://elitefoods.com'."""
+
+    def to_internal_value(self, data):
+        value = super().to_internal_value(data)
+        if value and "://" not in value:
+            value = f"https://{value}"
+        return value
+
 
 class UserSerializer(serializers.ModelSerializer):
     """ 
@@ -35,6 +44,7 @@ class JobSeekerSerializer(serializers.ModelSerializer):
 
 
 class EmployerSerializer(serializers.ModelSerializer):
+    website = WebsiteField(max_length=200, required=False, allow_blank=True, allow_null=True)
     class Meta:
         model = Employer
         fields = ['user', 'company_name', 'company_description', 'website']
