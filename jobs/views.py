@@ -1,12 +1,12 @@
 from rest_framework import viewsets
 from rest_framework.exceptions import PermissionDenied
-from rest_framework.filters import SearchFilter
 from rest_framework.permissions import AllowAny
 from django_filters.rest_framework import DjangoFilterBackend
 
 from .filters import JobFilter
 from .models import Location, Category, Job
 from .permissions import IsEmployerReadWrite, IsEmployerWriteOnly
+from .search import JobSearchFilter
 from .serializers import LocationSerializer, CategorySerializer, JobSerializer
 from analytics.utils import track_job_view
 
@@ -36,7 +36,7 @@ class JobViewSet(CloseInsteadOfDelete, viewsets.ModelViewSet):
     """
     serializer_class = JobSerializer
     permission_classes = [IsEmployerWriteOnly]
-    filter_backends = [DjangoFilterBackend, SearchFilter]
+    filter_backends = [DjangoFilterBackend, JobSearchFilter]
     filterset_class = JobFilter
     search_fields = ['title', 'description', 'location__city', 'location__state', 'location__country', 'category__name']
 
