@@ -31,3 +31,25 @@ def send_application_status_change_notification(application_id):
 
     except Application.DoesNotExist:
         pass
+
+
+@shared_task
+def send_new_application_email(application_id):
+    from .models import Application
+
+    try:
+        application = Application.objects.select_related(
+            'job__employer__user', 'job_seeker'
+        ).get(application_id=application_id)
+    except Application.DoesNotExist:
+        return
+    
+    seeker = application.job_seeker
+
+    send_mail(
+        f"New application for {application.job.title}",
+        f"{seeker.first_name} {seeker.last_name} applied for {application.job.title}. "
+        "Log in to Anywork to review it.",
+        None,  # uses DEFAULT_FROM_EMAIL
+        [application.job.employer.user.email],
+    )
