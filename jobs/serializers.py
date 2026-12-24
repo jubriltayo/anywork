@@ -49,10 +49,23 @@ class JobSerializer(serializers.ModelSerializer):
             "category",
             "category_id",
 
-            "salary_range",
+            "salary_min",
+            "salary_max",
+            "salary_currency",
+            "salary_period",
+
             "job_type",
             "posted_at",
             "expires_at",
             "is_active",
         ]
         read_only_fields = ["job_id", "posted_at", "employer"]
+
+    def validate(self, attrs):
+        low = attrs.get("salary_min", getattr(self.instance, "salary_min", None))
+        high = attrs.get("salary_max", getattr(self.instance, "salary_max", None))
+        if (low is None) != (high is None):
+            raise serializers.ValidationError({"salary_max": "Enter both minimum and maximum, or neither."})
+        if low is not None and low > high:
+            raise serializers.ValidationError({"salary_max": "Maximum must not be less than minimum."})
+        return attrs

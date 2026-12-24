@@ -25,6 +25,13 @@ SAMPLE_PDF = (
     b"trailer<</Root 1 0 R>>\n%%EOF\n"
 )
 
+# country: (currency, period, lowest minimum, highest minimum), in thousands
+SALARIES = {
+    "Nigeria": ("NGN", "month", 300, 900),
+    "USA": ("USD", "year", 90, 150),
+    "UK": ("GBP", "year", 45, 90),
+}
+
 
 class Command(BaseCommand):
     help = "Seed database with clean, deterministic demo data"
@@ -202,13 +209,20 @@ class Command(BaseCommand):
             else:
                 expires_at = now + timedelta(days=730)
 
+            location = random.choice(locations)
+            currency, period, floor, ceiling = SALARIES[location.country]
+            salary_min = random.randint(floor, ceiling) * 1000
+
             job = Job.objects.create(
                 employer=random.choice(employers),
                 title=title,
                 description=fake.paragraph(nb_sentences=6),
-                location=random.choice(locations),
+                location=location,
                 category=category_map[category_name],
-                salary_range=f"${random.randint(60, 150)}k - ${random.randint(150, 250)}k",
+                salary_min=salary_min,
+                salary_max=salary_min * 14 // 10,
+                salary_currency=currency,
+                salary_period=period,
                 job_type=random.choice(["full-time", "part-time", "remote"]),
                 expires_at=expires_at,
                 is_active=True,
