@@ -54,7 +54,6 @@ class JobViewSet(CloseInsteadOfDelete, viewsets.ModelViewSet):
         job = self.get_object()
         track_job_view(job)
         return Response(self.get_serializer(job).data)
-        # return super().retrieve(request, *args, **kwargs)
 
 
 class EmployerJobViewSet(CloseInsteadOfDelete, viewsets.ModelViewSet):
