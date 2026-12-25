@@ -1,6 +1,7 @@
 from rest_framework import viewsets
 from rest_framework.exceptions import PermissionDenied
 from rest_framework.permissions import AllowAny
+from rest_framework.response import Response
 from django_filters.rest_framework import DjangoFilterBackend
 
 from .filters import JobFilter
@@ -52,7 +53,8 @@ class JobViewSet(CloseInsteadOfDelete, viewsets.ModelViewSet):
     def retrieve(self, request, *args, **kwargs):
         job = self.get_object()
         track_job_view(job)
-        return super().retrieve(request, *args, **kwargs)
+        return Response(self.get_serializer(job).data)
+        # return super().retrieve(request, *args, **kwargs)
 
 
 class EmployerJobViewSet(CloseInsteadOfDelete, viewsets.ModelViewSet):
