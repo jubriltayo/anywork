@@ -266,7 +266,10 @@ class Command(BaseCommand):
     # -------------------------
     def seed_resumes(self, fake, seekers):
         for seeker in seekers:
-            resume = Resume(job_seeker=seeker)
+            resume = Resume(
+                job_seeker=seeker,
+                original_name=f"{seeker.first_name}_{seeker.last_name}_CV.pdf"
+            )
             resume.file_path.save("resume.pdf", ContentFile(SAMPLE_PDF))
 
     # -------------------------
@@ -292,5 +295,5 @@ class Command(BaseCommand):
                 job=job,
                 date=timezone.now().date(),
                 views=random.randint(5, 120),
-                applications=random.randint(0, 15),
+                applications=job.applications.count(),
             )
