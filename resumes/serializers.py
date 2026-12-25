@@ -7,8 +7,8 @@ from .models import Resume
 class ResumeSerializer(serializers.ModelSerializer):
     class Meta:
         model = Resume
-        fields = ['resume_id', 'file_path', 'checksum', 'uploaded_at', 'job_seeker']
-        read_only_fields = ['resume_id', 'uploaded_at', 'checksum', 'job_seeker']
+        fields = ['resume_id', 'file_path', 'original_name', 'checksum', 'uploaded_at', 'job_seeker']
+        read_only_fields = ['resume_id', 'original_name', 'uploaded_at', 'checksum', 'job_seeker']
 
     def validate(self, data):
         # Check if file_path exists in the data
@@ -31,4 +31,5 @@ class ResumeSerializer(serializers.ModelSerializer):
         
         # Add the checksum to the validated data
         data['checksum'] = checksum
+        data['original_name'] = file.name[:255]
         return data

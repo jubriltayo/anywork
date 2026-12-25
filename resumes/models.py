@@ -21,6 +21,7 @@ class Resume(models.Model):
         validators=[validate_file_size, validate_file_extension, validate_file_content]
     )
     checksum = models.CharField(max_length=64)
+    original_name = models.CharField(max_length=255, blank=True)
     uploaded_at = models.DateTimeField(auto_now_add=True)
     removed_at = models.DateTimeField(null=True, blank=True)
 
