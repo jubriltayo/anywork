@@ -4,7 +4,7 @@ from .auth import create_user
 
 
 class WebsiteField(serializers.URLField):
-    """Accepts 'elitefoods.com' and stores 'https://elitefoods.com'."""
+    """Automatically adds HTTPS when no protocol is provided."""
 
     def to_internal_value(self, data):
         value = super().to_internal_value(data)
@@ -26,7 +26,7 @@ class UserSerializer(serializers.ModelSerializer):
 
     def validate_role(self, value):
         # Ensure role is valid
-        if value not in [role[0] for role in User.USER_ROLE]:
+        if value not in ['job_seeker', 'employer']:
             raise serializers.ValidationError("Invalid role")
         return value
     

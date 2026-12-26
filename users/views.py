@@ -9,6 +9,8 @@ from .models import User, JobSeeker, Employer
 from .serializers import UserSerializer, JobSeekerSerializer, EmployerSerializer
 from .auth import generate_tokens_for_user, authenticate_user, set_auth_cookie, clear_auth_cookie
 
+DEMO_EMAILS = {"demo.seeker@example.com", "demo.employer@example.com"}
+
 # Authentication Views
 class UserRegistrationView(APIView):
     """
@@ -109,6 +111,12 @@ class UserViewSet(viewsets.ModelViewSet):
     queryset = User.objects.all()
     serializer_class = UserSerializer
     permission_classes = [IsAuthenticated]
+    http_method_names = ['get', 'delete', 'head', 'options']
+
+    def get_queryset(self):
+        if getattr(self.request.user, 'role', None) == 'admin':
+            return User.objects.all()
+        return User.objects.filter(pk=self.request.user.pk)
 
     def create(self, request, *args, **kwargs):
         # Prevent creating users via this API
@@ -133,6 +141,11 @@ class UserViewSet(viewsets.ModelViewSet):
             "status": "success",
             "message": "Your account has been deleted successfully"
         }, status=status.HTTP_204_NO_CONTENT)
+
+    def check_permissions(self, request):
+        super().check_permissions(request)
+        if request.method == 'DELETE' and request.user.email in DEMO_EMAILS:
+            self.permission_denied(request, message="Demo accounts can't be deleted.")
 
 
 class JobSeekerViewSet(viewsets.ModelViewSet):
