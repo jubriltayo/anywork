@@ -155,6 +155,7 @@ class JobSeekerViewSet(viewsets.ModelViewSet):
     queryset = JobSeeker.objects.all()
     serializer_class = JobSeekerSerializer
     permission_classes = [IsAuthenticated]
+    http_method_names = ['get', 'put', 'patch', 'head', 'options']
 
     def create(self, request, *args, **kwargs):
         # Disable POST/create for JobSeeker
@@ -179,6 +180,7 @@ class EmployerViewSet(viewsets.ModelViewSet):
     queryset = Employer.objects.all()
     serializer_class = EmployerSerializer
     permission_classes = [IsAuthenticated]
+    http_method_names = ['get', 'put', 'patch', 'head', 'options']
 
     def create(self, request, *args, **kwargs):
         # Disable POST/create for Employer
