@@ -1,6 +1,6 @@
 # 💼 AnyWork
 
-> **Job board REST API with role-based access control, atomic analytics, toggleable async email notifications, and SHA-256 resume deduplication**
+> **Job board REST API with role-based access control, full-text search, private resume storage, atomic analytics and email notifications**
 
 AnyWork is a full-featured job board backend built with Django and PostgreSQL. It serves two distinct user types (job seekers and employers), each with their own isolated data surface, permissions, and notification pipeline. The API is fully deployed and documented via an interactive Swagger UI.
 
@@ -8,12 +8,21 @@ AnyWork is a full-featured job board backend built with Django and PostgreSQL. I
 [![Python](https://img.shields.io/badge/Python-3.12-blue.svg)](https://www.python.org/)
 [![PostgreSQL](https://img.shields.io/badge/PostgreSQL-18.3-blue.svg)](https://www.postgresql.org/)
 [![Celery](https://img.shields.io/badge/Celery-5.6-brightgreen.svg)](https://docs.celeryq.dev/)
-[![RabbitMQ](https://img.shields.io/badge/RabbitMQ-3.12-orange.svg)](https://www.rabbitmq.com/)
+[![RabbitMQ](https://img.shields.io/badge/RabbitMQ-3.13-orange.svg)](https://www.rabbitmq.com/)
 
-**Live API:** [anywork.onrender.com](https://anywork.onrender.com/)  
-**API Docs:** [anywork.onrender.com](https://anywork.onrender.com/)  
+**Live App:** [anywork-frontend-pi.vercel.app](https://anywork-frontend-pi.vercel.app)  
+**Live API:** [anywork.onrender.com](https://anywork.onrender.com/)
+**API Docs:** [anywork.onrender.com](https://anywork.onrender.com/)
 **Frontend:** [AnyWork Frontend Repository](https://github.com/jubriltayo/anywork_frontend)
 
+### Try the demo
+
+| Role | Email | Password |
+|------|-------|----------|
+| Job seeker | `demo.seeker@example.com` | `anywork-demo` |
+| Employer | `demo.employer@example.com` | `anywork-demo` |
+
+All jobs, companies and applicants are fictional.
 ---
 
 ## 📋 Table of Contents
@@ -37,14 +46,15 @@ AnyWork connects job seekers with employers through a structured REST API with r
 
 ### What This API Does
 
-- ✅ Role-based user registration and authentication (job seeker / employer / admin)
-- ✅ JWT authentication with simplejwt (email-only custom user model)
-- ✅ Job postings with full-text search, category, location, and type filtering
+- ✅ Role-based authentication (job seeker / employer / admin), with self-registration for seekers and employers
+- ✅ JWT authentication in an httpOnly cookie, with a Bearer header fallback
+- ✅ PostgreSQL full-text search with ranking, plus category, city, type and date filters
+- ✅ Salary ranges with currency and pay period
 - ✅ Dual job viewset — public browsing (`/jobs/`) and employer management (`/employer/jobs/`)
-- ✅ Resume upload with SHA-256 duplicate detection and physical file cleanup on delete
+- ✅ Private S3-compatible resume storage with signed URLs, duplicate detection and soft delete
 - ✅ Application tracking with role-restricted status updates
 - ✅ Atomic view and application count tracking using database-level `F()` expressions
-- ✅ In-app notifications triggered automatically on application status changes
+- ✅ In-app and email notifications on new applications (seeker and employer) and status changes
 - ✅ Async email delivery via Celery + RabbitMQ, with graceful synchronous fallback
 - ✅ Per-role skill visibility (job seekers see their own; employers see skills of their applicants)
 - ✅ Management command to seed the database with realistic demo data
@@ -112,7 +122,8 @@ def validate(self, data):
         sha256.update(chunk)
     checksum = sha256.hexdigest()
 
-    if Resume.objects.filter(checksum=checksum, job_seeker=job_seeker).exists():
+    if Resume.objects.filter(checksum=checksum, job_seeker=job_seeker, removed_at__isnull=True).exists():
+
         raise serializers.ValidationError(
             "You have already uploaded a resume with the same content."
         )
@@ -120,7 +131,7 @@ def validate(self, data):
     return data
 ```
 
-The model's `delete()` method is also overridden to remove the physical file from storage when a resume record is deleted, preventing orphaned files accumulating on disk.
+Deleting a resume that an application still uses only hides it from the seeker's library, so the employer keeps access. Otherwise the record and the stored file are removed. Files are private, and their signed URLs expire after 5 minutes.
 
 ---
 
@@ -136,7 +147,7 @@ def run_task(task, *args, **kwargs):
     return task.run(*args, **kwargs)
 
 # Usage — identical regardless of environment
-run_task(send_application_creation_email, user.email)
+run_task(send_application_creation_email, user.email, job.title)
 ```
 
 This pattern decouples task dispatch from infrastructure availability, making the service deployable without a broker while preserving full async capability when one is present.
@@ -159,7 +170,7 @@ def save(self, *args, **kwargs):
 
     super().save(*args, **kwargs)
 
-    if old_status is not None and old_status != self.status:
+    if old_status is not None and old_status != self.status and self.status != 'pending':
         Notification.objects.create(
             user=self.job_seeker.user,
             message=f"Your application for {self.job.title} has been {self.status}"
@@ -187,7 +198,9 @@ graph TD
     API --> Analytics[Analytics App]
 
     Applications --> |create| AppTracker[Atomic Application Counter]
-    Applications --> |create: confirmation email| AsyncHandler[run_task]
+    Applications --> |create: seeker and employer emails| AsyncHandler[run_task]
+    Applications --> |create: in-app notifications| Notifications
+    Resumes --> S3[(S3-compatible storage)]
     Applications --> |save: status changed| NotifPipeline[Status-Change Pipeline]
     NotifPipeline --> |Notification.objects.create| Notifications
     NotifPipeline --> |status email| AsyncHandler
@@ -292,7 +305,7 @@ sequenceDiagram
     Model->>DB: SELECT old status
     Model->>DB: UPDATE application
 
-    opt status changed
+    opt status changed and not pending
         Model->>DB: INSERT Notification for job_seeker.user
         Model->>Handler: run_task(send_application_status_change_notification, application_id)
 
@@ -319,18 +332,19 @@ sequenceDiagram
 | Method | Endpoint | Description |
 |--------|----------|-------------|
 | `POST` | `/api/auth/register/` | Register a new user (job_seeker or employer) |
-| `POST` | `/api/auth/login/` | Obtain JWT access + refresh tokens |
-| `POST` | `/api/auth/logout/` | Invalidate refresh token |
-| `POST` | `/api/auth/token/refresh/` | Refresh access token |
+| `POST` | `/api/auth/login/` | Set the auth cookie and return tokens |
+| `POST` | `/api/auth/logout/` | Clear the auth cookie |
+| `GET` | `/api/auth/me/` | Current logged-in user |
 
 ### Users
 
 | Method | Endpoint | Description | Access |
 |--------|----------|-------------|--------|
-| `GET` | `/api/jobseekers/` | List job seeker profiles | Authenticated |
+| `GET` | `/api/jobseekers/` | View own profile (admin sees all) | Job seeker / admin |
 | `PUT/PATCH` | `/api/jobseekers/{user_id}/` | Update own profile | Job seeker only |
-| `GET` | `/api/employers/` | List employer profiles | Authenticated |
+| `GET` | `/api/employers/` | View own profile (admin sees all) | Employer / admin |
 | `PUT/PATCH` | `/api/employers/{user_id}/` | Update own profile | Employer only |
+| `DELETE` | `/api/users/delete-account/` | Delete own account (not demo accounts) | Authenticated |
 
 ### Jobs
 
@@ -340,9 +354,9 @@ sequenceDiagram
 | `GET` | `/api/jobs/{job_id}/` | View job details (increments view counter) | Public |
 | `POST` | `/api/jobs/` | Create a job posting | Employer only |
 | `GET` | `/api/employer/jobs/` | List own job postings | Employer only |
-| `PUT/PATCH/DELETE` | `/api/employer/jobs/{job_id}/` | Manage own job posting | Employer (owner only) |
-| `GET` | `/api/categories/` | List job categories | Authenticated |
-| `GET` | `/api/locations/` | List locations | Authenticated |
+| `PUT/PATCH/DELETE` | `/api/employer/jobs/{job_id}/` | Manage own job (delete closes it) | Employer (owner only) |
+| `GET` | `/api/categories/` | List job categories | Public |
+| `GET` | `/api/locations/` | List locations | Public |
 
 **Search & Filter:** `GET /api/jobs/?search=engineer&job_type=remote&location__city=Lagos`
 
@@ -352,7 +366,8 @@ sequenceDiagram
 |--------|----------|-------------|--------|
 | `POST` | `/api/applications/` | Submit an application | Job seeker only |
 | `GET` | `/api/applications/` | List own applications | Role-scoped |
-| `PATCH` | `/api/applications/{id}/` | Update application status | Employer only |
+| `PATCH` | `/api/applications/{id}/` | Status (employer) or cover letter (seeker) | Role-scoped |
+| `DELETE` | `/api/applications/{id}/` | Withdraw an application | Job seeker only |
 
 ### Resumes, Skills, Notifications, Analytics
 
@@ -360,11 +375,13 @@ sequenceDiagram
 |--------|----------|-------------|
 | `POST` | `/api/resumes/` | Upload a resume (PDF, max 10MB, deduped by SHA-256) |
 | `GET` | `/api/resumes/` | List own resumes |
-| `DELETE` | `/api/resumes/{id}/` | Delete resume (removes physical file) |
+| `DELETE` | `/api/resumes/{id}/` | Remove from library (file kept if an application uses it) |
 | `GET` | `/api/skills/` | View skills (own for job seekers; applicants' for employers) |
 | `POST` | `/api/skills/` | Add a skill (job seekers only) |
 | `GET` | `/api/notifications/` | List own notifications |
-| `PATCH` | `/api/notifications/{id}/mark-as-read/` | Mark notification as read |
+| `POST` | `/api/notifications/{id}/mark-as-read/` | Mark one as read |
+| `POST` | `/api/notifications/mark-all-as-read/` | Mark all as read |
+| `DELETE` | `/api/notifications/{id}/` | Delete a notification |
 | `GET` | `/api/analytics/` | View analytics (role-scoped to own jobs or applied jobs) |
 
 ---
@@ -387,12 +404,7 @@ Registration atomically creates both the `User` and their role-specific profile 
 
 ### Job Search and Filtering
 
-Full-text search across title, description, city, and category name. Filter by job type, date range, and location, all handled by `django-filters` and DRF's `SearchFilter`:
-
-```python
-search_fields = ['title', 'description', 'location__city', 'category__name']
-filterset_class = JobFilter  # title, location__city, job_type, posted_at range
-```
+PostgreSQL full-text search covers title, category, location, company, job type and description, with title matches ranked highest. It matches word prefixes, tries all words first, then falls back to any word. `django-filters` handles title, category, city, job type and posted date.
 
 ### Application Duplicate Prevention
 
@@ -432,7 +444,7 @@ anywork_backend/
 ├── users/
 │   ├── models.py            # User (email-only), JobSeeker, Employer
 │   ├── manager.py           # Custom UserManager with email validation
-│   ├── auth.py              # create_user(), token generation
+│   ├── auth.py              # create_user(), tokens, cookie authentication
 │   ├── serializers.py       # User, JobSeeker, Employer serializers
 │   └── views.py             # Auth views, profile management
 │
@@ -440,16 +452,17 @@ anywork_backend/
 │   ├── models.py            # Job, Location, Category
 │   ├── views.py             # JobViewSet (public), EmployerJobViewSet (scoped)
 │   ├── permissions.py       # IsEmployerWriteOnly, IsEmployerReadWrite
+│   ├── search.py            # Ranked full-text search
 │   └── filters.py           # JobFilter (title, city, type, date range)
 │
 ├── applications/
 │   ├── models.py            # Application with status-triggered notification on save()
-│   ├── tasks.py             # Celery tasks — creation email, status change email
+│   ├── tasks.py             # Seeker, employer and status emails
 │   ├── permissions.py       # IsJobSeekerOrEmployer
 │   └── views.py             # Role-scoped queryset, employer-only status update
 │
 ├── resumes/
-│   ├── models.py            # Resume with SHA-256 checksum, file deletion on delete()
+│   ├── models.py            # Resume checksum, soft delete, storage cleanup
 │   ├── serializers.py       # Checksum validation, duplicate detection
 │   └── validators.py        # PDF-only, max 10MB
 │
@@ -458,7 +471,7 @@ anywork_backend/
 │   └── utils.py             # track_job_view(), track_job_application() — atomic F()
 │
 ├── notifications/
-│   └── views.py             # ReadOnly, user-scoped, mark-as-read action
+│   └── views.py             # User-scoped list, read and delete
 │
 ├── skills/
 │   └── views.py             # Job seeker sees own; employer sees applicants' skills
@@ -479,7 +492,7 @@ anywork_backend/
 
 - Python 3.12+
 - PostgreSQL 18.3+
-- RabbitMQ 3.12+ *(optional — set `USE_ASYNC_TASKS=False` to skip)*
+- Docker, for SeaweedFS (storage), Mailpit (email) and RabbitMQ
 - [uv](https://docs.astral.sh/uv/) *(package manager)*
 
 ### 1. Clone the Repository
@@ -518,13 +531,33 @@ DB_PORT=5432
 USE_ASYNC_TASKS=False
 CELERY_BROKER_URL=amqp://guest:guest@localhost:5672/
 
-# Email (Mailtrap for development)
-EMAIL_HOST=sandbox.smtp.mailtrap.io
-EMAIL_PORT=2525
-EMAIL_HOST_USER=your-mailtrap-user
-EMAIL_HOST_PASSWORD=your-mailtrap-password
-EMAIL_USE_TLS=True
+# Email (Mailpit for development, inbox at http://localhost:8025)
+EMAIL_HOST=localhost
+EMAIL_PORT=1025
+EMAIL_HOST_USER=
+EMAIL_HOST_PASSWORD=
+EMAIL_USE_TLS=False
 DEFAULT_FROM_EMAIL=noreply@anywork.com
+
+# S3 storage (SeaweedFS for development)
+S3_ENDPOINT_URL=http://localhost:8333
+S3_ACCESS_KEY=localkey
+S3_SECRET_KEY=localsecret
+S3_BUCKET=anywork-resumes
+S3_REGION=us-east-1
+
+# Frontend and cookie
+CORS_ALLOWED_ORIGINS=http://localhost:3000
+
+# Seeding
+DEMO_PASSWORD=choose-a-local-password
+```
+
+Start the local services and create the bucket:
+
+```bash
+docker compose up -d
+echo "s3.bucket.create -name anywork-resumes" | docker compose exec -T s3 weed shell
 ```
 
 ### 4. Run Migrations
@@ -536,10 +569,10 @@ uv run manage.py migrate
 ### 5. Seed Demo Data *(optional)*
 
 ```bash
-uv run manage.py seed
+uv run manage.py seed --users 30
 ```
 
-This creates job seekers, employers, job postings, applications, skills, and analytics records, all with realistic data. Seeded credentials are printed to stdout.
+This creates fictional users, 30 jobs (5 expired, 25 open for two years), applications, notifications, skills and analytics. `DEMO_PASSWORD` sets the password for the two demo accounts. The command stops if jobs already exist.
 
 
 ---
@@ -582,9 +615,9 @@ and status change), dispatched via RabbitMQ.*
 
 ### Email Delivery
 
-![Mailtrap inbox showing delivered notification emails](demo/mailtrap_email.png)
+![Mailpit inbox showing delivered notification emails](demo/mailpit_email.png)
 
-*Notification emails delivered to the development inbox via Mailtrap.*
+*Notification emails captured locally by Mailpit.*
 
 ---
 
@@ -596,10 +629,11 @@ and status change), dispatched via RabbitMQ.*
 | **Framework** | Django 6.0 + Django REST Framework |
 | **Database** | PostgreSQL 18.3 |
 | **Auth** | simplejwt (JWT — email/password) |
-| **Async Tasks** | Celery 5.6 + RabbitMQ 3.12 |
-| **Search/Filter** | django-filters + DRF SearchFilter |
+| **Async Tasks** | Celery 5.6 + RabbitMQ 3.13 |
+| **Email** | Brevo SMTP (prod), Mailpit (dev) |
+| **Search/Filter** | PostgreSQL full-text search + django-filters |
 | **API Docs** | drf-yasg (Swagger + ReDoc) |
-| **File Storage** | Django FileField (local / S3-compatible) |
+| **File Storage** | django-storages: Backblaze B2 (prod), SeaweedFS (dev) |
 | **Static Files** | WhiteNoise |
 
 ---
