@@ -83,9 +83,13 @@ class CookieJWTAuthentication(JWTAuthentication):
     Reads the access token from the cookie. Falls back to the Authorization header so Swagger keeps working.
     """
     def authenticate(self, request):
-        header = self.get_header(request)
-        raw_token = self.get_raw_token(header) if header else request.COOKIES.get(settings.AUTH_COOKIE)
+        if self.get_header(request):
+            return super().authenticate(request)
+        raw_token = request.COOKIES.get(settings.AUTH_COOKIE)
         if raw_token is None:
             return None
-        validated = self.get_validated_token(raw_token)
-        return self.get_user(validated), validated
+        try:
+            validated = self.get_validated_token(raw_token)
+            return self.get_user(validated), validated
+        except AuthenticationFailed:
+            return None  # stale cookie: treat as logged out
