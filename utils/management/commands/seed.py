@@ -1,7 +1,10 @@
+import os
 import random
+from collections import Counter
 from datetime import timedelta
 
-from django.core.management.base import BaseCommand
+from django.core.management.base import BaseCommand, CommandError
+from django.db import transaction
 from django.utils import timezone
 
 from faker import Faker
@@ -15,6 +18,25 @@ from applications.models import Application
 from analytics.models import Analytics
 from django.core.files.base import ContentFile
 
+
+DEMO_PASSWORD = os.environ.get("DEMO_PASSWORD")
+
+DESCRIPTIONS = {
+    "Backend Engineer": "Build and maintain REST APIs, design database schemas and improve performance.",
+    "Frontend Developer": "Turn designs into fast, accessible interfaces with React and TypeScript.",
+    "Fullstack Engineer": "Own features from database to UI and help ship releases.",
+    "Data Scientist": "Explore product data, build models and explain findings to the team.",
+    "DevOps Engineer": "Look after CI/CD pipelines, containers and monitoring.",
+    "Product Manager": "Talk to users, set priorities and deliver the roadmap with the team.",
+    "UI/UX Designer": "Research user needs, sketch flows and produce clear prototypes.",
+    "Growth Marketer": "Run campaigns, track results and find channels that bring in users.",
+}
+
+COVER_LETTERS = [
+    "I have worked on similar problems and would enjoy bringing that experience to your team.",
+    "This role matches my skills well and I like shipping work that people use.",
+    "I am interested in this position and would welcome the chance to discuss it.",
+]
 
 # smallest blank one-page PDF that common viewers will open
 SAMPLE_PDF = (
@@ -41,11 +63,19 @@ class Command(BaseCommand):
         parser.add_argument("--jobs", type=int, default=30)
         parser.add_argument("--clear", action="store_true")
 
+    @transaction.atomic
     def handle(self, *args, **options):
         fake = Faker()
 
+        if not DEMO_PASSWORD:
+            raise CommandError("Set DEMO_PASSWORD first")
+
         if options["clear"]:
+            if os.environ.get("ALLOW_CLEAR") != "1":
+                raise CommandError("Set ALLOW_CLEAR=1 to wipe the database")
             self.clear()
+        elif Job.objects.exists():
+            raise CommandError("Jobs already exist, not seeding again")
 
         self.stdout.write("Seeding reference data...")
         locations = self.seed_locations()
@@ -54,7 +84,6 @@ class Command(BaseCommand):
         self.stdout.write("Seeding users...")
         job_seekers = self.seed_job_seekers(fake, int(options["users"] * 0.7))
         employers = self.seed_employers(fake, int(options["users"] * 0.25))
-        self.seed_admins(fake, options["users"] - len(job_seekers) - len(employers))
 
         self.stdout.write("Seeding user assets...")
         self.seed_skills(job_seekers)
@@ -62,10 +91,9 @@ class Command(BaseCommand):
 
         self.stdout.write("Seeding jobs + applications...")
         jobs = self.seed_jobs(fake, options["jobs"], employers, locations, categories)
-        self.seed_applications(fake, job_seekers, jobs)
+        self.seed_applications(job_seekers, jobs)
 
-        self.stdout.write("Seeding notifications + analytics...")
-        self.seed_notifications(fake, job_seekers, employers)
+        self.stdout.write("Seeding analytics...")
         self.seed_analytics(jobs)
 
         self.stdout.write(self.style.SUCCESS("Seeding completed successfully"))
@@ -139,10 +167,10 @@ class Command(BaseCommand):
     # -------------------------
     def seed_job_seekers(self, fake, count):
         seekers = []
-        for _ in range(count):
+        for i in range(count):
             user = User.objects.create_user(
-                email=fake.unique.email(),
-                password="password123",
+                email="demo.seeker@example.com" if i == 0 else fake.unique.safe_email(),
+                password=DEMO_PASSWORD if i == 0 else None,
                 role="job_seeker",
             )
             seekers.append(
@@ -157,29 +185,22 @@ class Command(BaseCommand):
 
     def seed_employers(self, fake, count):
         employers = []
-        for _ in range(count):
+        for i in range(count):
             user = User.objects.create_user(
-                email=fake.unique.email(),
-                password="password123",
+                email="demo.employer@example.com" if i == 0 else fake.unique.safe_email(),
+                password=DEMO_PASSWORD if i == 0 else None,
                 role="employer",
             )
             employers.append(
                 Employer.objects.create(
                     user=user,
                     company_name=fake.company(),
-                    company_description=fake.text(),
-                    website=fake.url(),
+                    company_description="A fictional company created for this demo.",
+                    website="https://example.com",
                 )
             )
         return employers
 
-    def seed_admins(self, fake, count):
-        for _ in range(count):
-            User.objects.create_user(
-                email=fake.unique.email(),
-                password="admin123",
-                role="admin",
-            )
 
     # -------------------------
     # JOB DATA
@@ -214,9 +235,9 @@ class Command(BaseCommand):
             salary_min = random.randint(floor, ceiling) * 1000
 
             job = Job.objects.create(
-                employer=random.choice(employers),
+                employer=employers[i % len(employers)],
                 title=title,
-                description=fake.paragraph(nb_sentences=6),
+                description=DESCRIPTIONS[title],
                 location=location,
                 category=category_map[category_name],
                 salary_min=salary_min,
@@ -227,6 +248,8 @@ class Command(BaseCommand):
                 expires_at=expires_at,
                 is_active=True,
             )
+            job.posted_at = min(now, expires_at) - timedelta(days=random.randint(5, 30))
+            Job.objects.filter(pk=job.pk).update(posted_at=job.posted_at)
             jobs.append(job)
 
         return jobs
@@ -234,22 +257,43 @@ class Command(BaseCommand):
     # -------------------------
     # APPLICATIONS
     # -------------------------
-    def seed_applications(self, fake, seekers, jobs):
+    def seed_applications(self, seekers, jobs):
+        now = timezone.now()
         for job in jobs:
             applicants = random.sample(seekers, k=random.randint(2, min(6, len(seekers))))
+            end = min(now, job.expires_at)
 
             for seeker in applicants:
                 resume = seeker.resumes.first()
                 if not resume:
                     continue
 
-                Application.objects.create(
+                status = random.choice(["pending", "reviewed", "rejected", "accepted"])
+                application = Application.objects.create(
                     job_seeker=seeker,
                     job=job,
                     resume=resume,
-                    cover_letter=fake.paragraph(nb_sentences=4),
-                    status=random.choice(["pending", "reviewed", "rejected", "accepted"]),
+                    cover_letter=random.choice(COVER_LETTERS),
+                    status=status,
                 )
+                applied_at = job.posted_at + (end - job.posted_at) * random.random()
+                Application.objects.filter(pk=application.pk).update(applied_at=applied_at)
+                self.notify(seeker, job, status, applied_at)
+
+    def notify(self, seeker, job, status, when):
+        messages = [
+            (seeker.user, f"Your application for {job.title} has been submitted.", when),
+            (job.employer.user, f"{seeker.first_name} {seeker.last_name} applied for {job.title}.", when),
+        ]
+        if status != "pending":
+            later = when + (timezone.now() - when) * random.random()
+            messages.append((seeker.user, f"Your application for {job.title} has been {status}", later))
+
+        for user, message, created_at in messages:
+            note = Notification.objects.create(
+                user=user, message=message, is_read=random.choice([True, False])
+            )
+            Notification.objects.filter(pk=note.pk).update(created_at=created_at)
 
     # -------------------------
     # SKILLS
@@ -273,27 +317,13 @@ class Command(BaseCommand):
             resume.file_path.save("resume.pdf", ContentFile(SAMPLE_PDF))
 
     # -------------------------
-    # NOTIFICATIONS
-    # -------------------------
-    def seed_notifications(self, fake, seekers, employers):
-        users = [s.user for s in seekers] + [e.user for e in employers]
-
-        for user in users:
-            for _ in range(random.randint(1, 3)):
-                Notification.objects.create(
-                    user=user,
-                    message=fake.sentence(),
-                    is_read=random.choice([True, False]),
-                )
-
-    # -------------------------
     # ANALYTICS
     # -------------------------
     def seed_analytics(self, jobs):
         for job in jobs:
-            Analytics.objects.create(
-                job=job,
-                date=timezone.now().date(),
-                views=random.randint(5, 120),
-                applications=job.applications.count(),
-            )
+            applied = job.applications.values_list("applied_at", flat=True)
+            for day, count in sorted(Counter(d.date() for d in applied).items()):
+                row = Analytics.objects.create(
+                    job=job, applications=count, views=count * random.randint(4, 15)
+                )
+                Analytics.objects.filter(pk=row.pk).update(date=day)
